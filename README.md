@@ -58,21 +58,29 @@ With this divider orientation, more light raises the reading. The ADC returns va
 
 The firmware sends one number per line, approximately ten times per second. Close Serial Monitor before another program opens the same USB serial port.
 
-## Dashboard and demonstrated pipeline
+## Pipeline and dashboard
 
 The demonstrated setup used Python 3.14.6, Arduino IDE 2.3.11, Mosquitto 2.1.2, InfluxDB OSS 2.10.0, and Grafana OSS 13.3.1.
 
-Python read the USB measurements and published timestamped JSON to `freenove/light/raw`. A separate subscriber stored the readings in InfluxDB and CSV. Grafana queried the database every five seconds.
+`src/sensor_pipeline.py` runs in two modes. The **publisher** reads the USB measurements and publishes them as timestamped JSON to `freenove/light/raw`. The **collector** subscribes to that topic and stores each reading in InfluxDB and in a CSV file. Grafana queries the database every five seconds.
 
-This repository contains the **firmware, dashboard export, dependency list, and physical build evidence**. The Python acquisition programs and service configuration are not included in this version; the dependency list alone does not recreate the full pipeline.
+If the USB cable is unplugged, the publisher keeps retrying. If the database is unavailable, readings are still kept in the CSV file.
 
-To reuse the dashboard with an existing pipeline:
+### Run the pipeline
 
-1. Send integer readings to InfluxDB 2 using bucket `light_readings`, measurement `light`, field `raw`, and device tag `freenove-v4.1`.
-2. Configure a Flux data source in Grafana with UID `freenove-influx`.
-3. Import `grafana/light-dashboard.json`.
-4. Use a recent relative time range and enable the five-second refresh.
-5. Cover the sensor for 3–5 seconds, then uncover it and observe the response.
+1. Start Mosquitto on `127.0.0.1:1883`, InfluxDB 2 on port 8086 and Grafana. They are not part of this repository.
+2. In InfluxDB, create the organisation `Freenove`, the bucket `light_readings` and a token that can write to it.
+3. Install the Python packages: `python -m pip install -r requirements.txt`
+4. Copy `.env.example` to `.env`, then enter your token and serial port.
+5. Close Serial Monitor and start each mode in its own terminal, the collector first:
+
+```text
+python src/sensor_pipeline.py collector
+python src/sensor_pipeline.py publisher --port COM5
+```
+
+6. In Grafana, add a Flux data source with UID `freenove-influx` and import `grafana/light-dashboard.json`.
+7. Use a recent time range with the five-second refresh. Cover the sensor for 3–5 seconds, uncover it and watch the response.
 
 The time-series graph shows the size and duration of changes. A current-value display shows the newest reading, while sample age and sampling rate help identify interrupted acquisition.
 
@@ -94,7 +102,9 @@ The working pipeline was checked at approximately **10 samples per second**. Amb
 
 ```text
 firmware/LightSensor/LightSensor.ino  Board firmware
-requirements.txt                    Dependencies used by the demonstrated Python pipeline
+src/sensor_pipeline.py              Publisher (USB to MQTT) and collector (MQTT to InfluxDB and CSV)
+.env.example                        Settings to copy to .env
+requirements.txt                    Python dependencies
 grafana/light-dashboard.json        Dashboard export
 docs/images/                        Physical circuit and dashboard evidence
 ```
